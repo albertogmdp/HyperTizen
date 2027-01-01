@@ -21,11 +21,14 @@ namespace HyperTizen
                 catch (Exception ex) { Diag.Log("Control WebSocket server failed: " + ex.Message); }
             });
             Display.StateChanged += Display_StateChanged;
+            DisplayGuard.StartWatcher();
             client = new HyperionClient();
         }
 
         private void Display_StateChanged(object sender, DisplayStateChangedEventArgs e)
         {
+            Diag.Log("Display.StateChanged event: " + e.State);
+            DisplayGuard.OnStateChanged(e.State);
             // Dim is a transient state on the way to/from Off — ignore it so
             // we don't spuriously stop the capture mid-transition.
             if (e.State == DisplayState.Dim) return;

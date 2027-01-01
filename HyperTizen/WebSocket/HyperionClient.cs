@@ -212,6 +212,14 @@ namespace HyperTizen.WebSocket
         {
             while (!ct.IsCancellationRequested)
             {
+                // No native capture and no open connection while the display is off or changing state.
+                if (!DisplayGuard.CanCapture())
+                {
+                    Networking.Disconnect();
+                    await Task.Delay(250, ct);
+                    continue;
+                }
+
                 if (!Networking.IsConnected)
                 {
                     try
@@ -247,11 +255,20 @@ namespace HyperTizen.WebSocket
                 }
 
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                var frame = VideoCapture.CaptureFrame();
+                DisplayGuard.CaptureBegin();
+                (byte[] yData, byte[] uvData)? frame;
+                try { frame = VideoCapture.CaptureFrame(); }
+                finally { DisplayGuard.CaptureEnd(); }
                 long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (frame.HasValue)
                 {
-                    await Networking.SendFrameAsync(frame.Value.yData, frame.Value.uvData);
+                    Task send = Networking.SendFrameAsync(frame.Value.yData, frame.Value.uvData);
+                    if (await Task.WhenAny(send, Task.Delay(SendTimeout, ct)) != send)
+                    {
+                        // Dead connection, e.g. after standby: drop it and reconnect.
+                        Diag.Log("Send timed out, reconnecting");
+                        Networking.Disconnect();
+                    }
                     _statFrames++;
                     _statCapTicks += t1 - t0;
                     _statSendTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t1;
